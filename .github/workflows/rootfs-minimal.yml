@@ -1,0 +1,44 @@
+name: Build minimal rootfs
+
+# Builds the firmware-free, device-free minimal Debian 13 arm64 system described in
+# tools/rootfs/README.md and uploads it as a downloadable artifact.
+on:
+  workflow_dispatch:
+    inputs:
+      ssh_pubkey:
+        description: "Optional SSH PUBLIC key for user debian (the contents of id_ed25519.pub)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y debootstrap qemu-user-static zstd curl
+
+      - name: Build rootfs
+        env:
+          SSH_PUBKEY: ${{ inputs.ssh_pubkey }}
+        run: sudo -E bash tools/rootfs/build-minimal-rootfs.sh "$PWD/out"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rootfs-minimal
+          path: |
+            out/rootfs-minimal.tar.zst
+            out/rootfs-minimal.tar.zst.sha256
+          retention-days: 7
+          compression-level: 0
