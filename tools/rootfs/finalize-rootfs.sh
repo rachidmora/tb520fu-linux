@@ -163,7 +163,11 @@ unset P1 P2
 echo "== Wi-Fi network (optional; press Enter to skip)"
 read -r -p "SSID: " SSID
 if [ -n "$SSID" ]; then
-	read -r -s -p "Wi-Fi password: " PSK; echo
+	if [ "${SHOW_PSK:-}" = 1 ]; then
+		read -r -p "Wi-Fi password (shown while typing): " PSK
+	else
+		read -r -s -p "Wi-Fi password: " PSK; echo
+	fi
 	read -r -p "Is this a HIDDEN network (SSID not broadcast)? [y/N] " HID
 	case "$SSID$PSK" in *$'\n'*|*'\'*) echo "unsupported character in SSID/password" >&2; exit 1 ;; esac
 	NM="$ROOT/etc/NetworkManager/system-connections/home-wifi.nmconnection"
