@@ -164,6 +164,7 @@ echo "== Wi-Fi network (optional; press Enter to skip)"
 read -r -p "SSID: " SSID
 if [ -n "$SSID" ]; then
 	read -r -s -p "Wi-Fi password: " PSK; echo
+	read -r -p "Is this a HIDDEN network (SSID not broadcast)? [y/N] " HID
 	case "$SSID$PSK" in *$'\n'*|*'\'*) echo "unsupported character in SSID/password" >&2; exit 1 ;; esac
 	NM="$ROOT/etc/NetworkManager/system-connections/home-wifi.nmconnection"
 	umask 077
@@ -176,6 +177,7 @@ if [ -n "$SSID" ]; then
 		echo "[wifi]"
 		echo "mode=infrastructure"
 		echo "ssid=$SSID"
+		case "$HID" in y|Y|yes|YES) echo "hidden=true" ;; esac
 		echo
 		echo "[wifi-security]"
 		echo "key-mgmt=wpa-psk"
@@ -188,7 +190,7 @@ if [ -n "$SSID" ]; then
 		echo "method=auto"
 	} > "$NM"
 	chmod 600 "$NM"; umask 022
-	unset PSK
+	unset PSK HID
 fi
 
 echo "== btrfs image ($SIZE) with subvolumes @daily and @home"
