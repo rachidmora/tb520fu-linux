@@ -57,15 +57,28 @@ jobs:
           cd "$RUNNER_TEMP/linux"
           F=drivers/input/touchscreen/nt36523/nt36xxx.c
           grep -q 'NVT_ERR("Unknown pen format id!\\n");' "$F"
+          grep -q 'pen_format_id = point_data\[66\];' "$F"
           python3 - "$F" <<'PY'
           import sys
           p = sys.argv[1]
           s = open(p).read()
           old = 'NVT_ERR("Unknown pen format id!\\n");'
-          new = ('pr_err_ratelimited("nvt-pen-debug: unknown format id 0x%02X, '
-                 'bytes[60..79]=%*ph\\n", pen_format_id, 20, &point_data[60]);')
+          new = ('pr_err_ratelimited("nvt-pen-debug: id 0x%02X b0-39=%*ph | b40-79=%*ph\\n", '
+                 'pen_format_id, 40, &point_data[0], 40, &point_data[40]);')
           assert old in s
-          open(p, "w").write(s.replace(old, new, 1))
+          s = s.replace(old, new, 1)
+          old2 = 'pen_format_id = point_data[66];'
+          new2 = ('pen_format_id = point_data[66];\n'
+                  '\t\t{\n'
+                  '\t\t\tstatic uint8_t nvt_dbg_last_id = 0xFF;\n'
+                  '\t\t\tif (pen_format_id != nvt_dbg_last_id) {\n'
+                  '\t\t\t\tpr_info("nvt-pen-debug: format id 0x%02X -> 0x%02X b0-39=%*ph | b40-79=%*ph\\n", '
+                  'nvt_dbg_last_id, pen_format_id, 40, &point_data[0], 40, &point_data[40]);\n'
+                  '\t\t\t\tnvt_dbg_last_id = pen_format_id;\n'
+                  '\t\t\t}\n'
+                  '\t\t}')
+          assert old2 in s
+          open(p, "w").write(s.replace(old2, new2, 1))
           PY
           grep -n 'nvt-pen-debug' "$F"
 
