@@ -1,0 +1,97 @@
+name: Build pen debug module
+
+# Builds ONLY the nt36523_ts touchscreen/pen module (kernel 7.3.6-tb8) with extra logging
+# for the "Unknown pen format id" error, and publishes it as a GitHub Release asset.
+# The module can be loaded on the running tablet with rmmod/insmod: no reflash, no reboot.
+#
+# Run it from the Actions tab (Run workflow). When it finishes, the release
+# "pen-debug-<run number>" holds nt36523_ts.ko and a text file with its vermagic.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu make bc flex bison libssl-dev libelf-dev \
+            python3 device-tree-compiler git xz-utils zstd curl kmod
+
+      - name: Fetch Linux 7.3.6
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP"
+          if curl -fsSL -o linux.tar.xz https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.6.tar.xz; then
+            tar -xf linux.tar.xz
+            mv linux-7.3.6 linux
+          else
+            git clone --depth 1 --branch v7.3.6 \
+              https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git linux
+            rm -rf linux/.git
+          fi
+          cd linux
+          git init -q
+          git config user.email ci@example.invalid
+          git config user.name ci
+          git add -A
+          git commit -q -m "Linux 7.3.6"
+
+      - name: Apply the TB520FU patch series
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP/linux"
+          git am "$GITHUB_WORKSPACE"/kernel/patches/*.patch
+          cp "$GITHUB_WORKSPACE/kernel/configs/config-7.3.6-tb8" .config
+
+      - name: Add pen debug logging
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP/linux"
+          F=drivers/input/touchscreen/nt36523/nt36xxx.c
+          grep -q 'NVT_ERR("Unknown pen format id!\\n");' "$F"
+          python3 - "$F" <<'PY'
+          import sys
+          p = sys.argv[1]
+          s = open(p).read()
+          old = 'NVT_ERR("Unknown pen format id!\\n");'
+          new = ('pr_err_ratelimited("nvt-pen-debug: unknown format id 0x%02X, '
+                 'bytes[60..79]=%*ph\\n", pen_format_id, 20, &point_data[60]);')
+          assert old in s
+          open(p, "w").write(s.replace(old, new, 1))
+          PY
+          grep -n 'nvt-pen-debug' "$F"
+
+      - name: Build the module
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP/linux"
+          export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-
+          make LOCALVERSION= olddefconfig
+          make LOCALVERSION= modules_prepare
+          make LOCALVERSION= M=drivers/input/touchscreen/nt36523 modules
+          ls -l drivers/input/touchscreen/nt36523/nt36523_ts.ko
+          modinfo -F vermagic drivers/input/touchscreen/nt36523/nt36523_ts.ko | tee "$RUNNER_TEMP/vermagic.txt"
+          modinfo -F depends drivers/input/touchscreen/nt36523/nt36523_ts.ko
+          make -s LOCALVERSION= kernelrelease | tee "$RUNNER_TEMP/release.txt"
+
+      - name: Publish release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          mkdir -p out
+          cp "$RUNNER_TEMP/linux/drivers/input/touchscreen/nt36523/nt36523_ts.ko" out/
+          cp "$RUNNER_TEMP/vermagic.txt" out/vermagic.txt
+          cp "$RUNNER_TEMP/release.txt" out/kernelrelease.txt
+          gh release create "pen-debug-${{ github.run_number }}" out/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Pen debug module ${{ github.run_number }}" \
+            --notes "nt36523_ts.ko built from the 7.3.6-tb8 sources with extra pen logging. Check vermagic.txt against: modinfo -F vermagic on the tablet."
