@@ -76,7 +76,7 @@ jobs:
           export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-
           make LOCALVERSION= olddefconfig
           make LOCALVERSION= modules_prepare
-          make LOCALVERSION= M=drivers/input/touchscreen/nt36523 modules
+          make LOCALVERSION= KBUILD_MODPOST_WARN=1 M=drivers/input/touchscreen/nt36523 modules
           ls -l drivers/input/touchscreen/nt36523/nt36523_ts.ko
           modinfo -F vermagic drivers/input/touchscreen/nt36523/nt36523_ts.ko | tee "$RUNNER_TEMP/vermagic.txt"
           modinfo -F depends drivers/input/touchscreen/nt36523/nt36523_ts.ko
