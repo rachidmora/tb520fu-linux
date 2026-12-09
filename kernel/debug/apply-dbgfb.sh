@@ -61,26 +61,47 @@ python3 - "$T/init/main.c" <<'PY'
 import re, sys
 p = sys.argv[1]
 s = open(p).read()
+bad = []
 
-def sub1(anchor, repl):
+def after(names, stmt):
+    """Append stmt after the single line '<indent>name();' (first of names that matches once)."""
     global s
-    n = s.count(anchor)
-    if n != 1:
-        sys.exit("anchor count %d (need 1): %s" % (n, anchor))
-    s = s.replace(anchor, repl, 1)
+    for name in names:
+        pat = re.compile(r'^([ \t]*)%s\(\);[ \t]*$' % re.escape(name), re.M)
+        ms = pat.findall(s)
+        if len(ms) == 1:
+            s = pat.sub(lambda m: m.group(0) + "\n" + m.group(1) + stmt, s, count=1)
+            return
+    bad.append(names[0])
+
+def before(call_re, stmt_fmt):
+    global s
+    pat = re.compile(r'^([ \t]*)(%s)[ \t]*$' % call_re, re.M)
+    if len(pat.findall(s)) != 1:
+        bad.append(call_re)
+        return
+    s = pat.sub(lambda m: m.group(1) + stmt_fmt + "\n" + m.group(0), s, count=1)
+
+after(["setup_arch"], "dbg_mark_early(1);") if False else None
+pat = re.compile(r'^([ \t]*)setup_arch\(&command_line\);[ \t]*$', re.M)
+if len(pat.findall(s)) == 1:
+    s = pat.sub(lambda m: m.group(0) + "\n" + m.group(1) + "dbg_mark_early(1);", s, count=1)
+else:
+    bad.append("setup_arch")
+after(["trap_init"], "dbg_mark_early(2);")
+after(["mm_core_init", "mm_init"], "dbg_mark_late(3);")
+after(["sched_init"], "dbg_mark_late(4);")
+after(["init_IRQ"], "dbg_mark_late(5);")
+after(["time_init"], "dbg_mark_late(6);")
+after(["console_init"], "dbg_mark_late(7);")
+after(["smp_init"], "dbg_mark_late(8);")
+before(r'do_initcall_level\(level, command_line\);', "dbg_mark_late(9 + level);")
+
+if bad:
+    sys.exit("could not place markers (anchor missing or not unique): " + ", ".join(bad))
 
 m = re.search(r'^#include <linux/', s, re.M)
 s = s[:m.start()] + "extern void dbg_mark_early(int n);\nextern void dbg_mark_late(int n);\n" + s[m.start():]
-
-sub1("\tsetup_arch(&command_line);\n", "\tsetup_arch(&command_line);\n\tdbg_mark_early(1);\n")
-sub1("\ttrap_init();\n", "\ttrap_init();\n\tdbg_mark_early(2);\n")
-sub1("\tmm_init();\n", "\tmm_init();\n\tdbg_mark_late(3);\n")
-sub1("\tsched_init();\n", "\tsched_init();\n\tdbg_mark_late(4);\n")
-sub1("\tinit_IRQ();\n", "\tinit_IRQ();\n\tdbg_mark_late(5);\n")
-sub1("\ttime_init();\n", "\ttime_init();\n\tdbg_mark_late(6);\n")
-sub1("\tconsole_init();\n", "\tconsole_init();\n\tdbg_mark_late(7);\n")
-sub1("\tsmp_init();\n", "\tsmp_init();\n\tdbg_mark_late(8);\n")
-sub1("\t\tdo_initcall_level(level, command_line);\n", "\t\tdbg_mark_late(9 + level);\n\t\tdo_initcall_level(level, command_line);\n")
 open(p, "w").write(s)
 print("applied: markers 1..16 (white blocks, left to right, top-left of the framebuffer)")
 PY
