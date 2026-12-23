@@ -32,7 +32,7 @@ KEY="${KEY:-$GKI/external/avb/test/data/testkey_rsa4096.pem}"
 [ -f "$MKBOOTIMG" ] || { echo "ERROR: mkbootimg.py not found: $MKBOOTIMG" >&2; exit 1; }
 [ -x "$AVBTOOL" ] || { echo "ERROR: avbtool not executable: $AVBTOOL" >&2; exit 1; }
 BOOT_SIZE=100663296
-RI=1762300800
+RI=1785888000
 PAYLOAD=$((0x800000))	# must match android_addr in tb520fu.env (0xa8000000 + this)
 GZ_OFFSET=$((0x3400000))	# must match linux_gz_addr in tb520fu.env (0xa8000000 + this)
 LINUX_ADDR=$((0xae000000))	# must match linux_addr in tb520fu.env
